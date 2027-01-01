@@ -113,27 +113,29 @@ const sun=new THREE.DirectionalLight(0xffffff,0);sun.castShadow=true;sun.shadow.
 const HP=Math.PI/2,DOORS=[ // hinge, turn when open, turn when shut, start, doorway line
  [12.855,1.25,0,-HP,0,12.8,1.2,13.7,1.2],[13.455,-.12,0,HP,0,13.4,-.06,14.25,-.06],[18.41,1.465,0,-HP,0,18.35,.72,18.35,1.52],[5.745,-1.765,-HP,0,0,5.69,-1.76,6.55,-1.76],[10.605,1.205,HP,0,0,10.55,1.2,11.4,1.2],[.305,-4.875,HP,0,0,.25,-4.87,1.3,-4.87],[7.835,-2.795,-HP,0,0,7.84,-2.85,7.84,-2.05],[10.655,2.315,HP,0,0,10.6,2.31,11.35,2.31],[12.955,2.315,HP,0,0,12.9,2.31,13.65,2.31],[12.455,-1.93,-HP,0,0,12.4,-1.93,13.15,-1.93],[7.925,-.06,-HP,0,0,7.87,-.06,8.62,-.06],[10.1,-2.495,-HP,0,0,10.1,-2.55,10.1,-1.85]].map(a=>({x:a[0],y:a[1],open:a[2],shut:a[3],start:a[4],seg:a.slice(5),parts:[]}));
 const MR={tex:{value:null},mat:{value:new THREE.Matrix4()},pl:{value:new THREE.Vector4()},on:{value:0}},GLASS=[[19.22,.062,0,1,1.6],[12.005,2.86,-1,0,1],[12.235,2.86,1,0,1],[11.805,-2.45,1,0,1],[8.33,-1.305,0,1,1],[10.25,-.632,0,1,1.2],[1.604,-3,-1,0,1]];
-const PICK=[];let floorMeshes=[],glassMeshes=[];
+let UNDER;const PICK=[];let floorMeshes=[],glassMeshes=[];
 try{
  // the model travels as gzipped base64 so it also loads for people on a shared link
  const buf=bytes('./flat.json',meta.glb).then(async b=>{const parts=JSON.parse(new TextDecoder().decode(b)).map(t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)));return new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()});const texP=[];
  for(const n in MAT){const p=MAT[n],f=n.toLowerCase();if(p.map)texP.push(loadTex(f+'.jpg',true));if(p.nrm)texP.push(loadTex(f+'_n.jpg',false))}
  texP.forEach(t=>t.then(()=>{got+=meta.texAvg;prog()}));
- lm=await Promise.all(['_day','_lamp','_sun'].map(f=>TL.loadAsync('./tex/'+f+'.jpg')));lm.forEach(t=>t.anisotropy=2);
+ lm=await Promise.all(['_day','_lamp','_sun'].map(f=>TL.loadAsync('./tex/'+f+'.jpg')));lm.forEach(t=>{t.generateMipmaps=false;t.minFilter=THREE.LinearFilter});
  const g=await new GLTFLoader().parseAsync(await buf,'');await Promise.all(texP);
  for(const o of [...g.scene.children[0].children]){
   const G=o.geometry,A=G.attributes,nm=o.material.name;let mode=A.uv1?'lm':(/curtain|sheer|drape|voile/i.test(nm)?'cu':'vc');const dk=parseInt((o.name.match(/(-?\d+)$/)||[0,-1])[1]);
   if(nm==='Cap'){o.material=capM;o.visible=false;CAPS=o;continue}
   if(G.attributes.uv1){G.setAttribute('lmuv',G.attributes.uv1);G.deleteAttribute('uv1')}
   const name=o.material.name,p=MAT[name],f=name.toLowerCase();let m;
-  if(mode==='cu')m=curtain(p.map?await loadTex(f+'.jpg',true):null,(p.mean?p.mean.reduce((a,b)=>a+b)/3:.4),/Sheer_linen|Voile/.test(name)),(MATS[name]||(MATS[name]=[])).push(m);
+  if(mode==='cu')m=curtain(p.map?await loadTex(f+'.jpg',true):null,(p.mean?p.mean.reduce((a,b)=>a+b)/3:.4),/Sheer_linen|Voile/.test(name)),(MATS[name]||(MATS[name]=[])).push(m),/Voile/.test(name)&&(m.transparent=false);
   else if(name==='Frosted'){m=anim(new THREE.MeshBasicMaterial({color:0xffffff}));EMIT.push([m,[1.5,1.6,1.7],1])}
   else if(p.kind==='glass'){m=anim(new THREE.MeshStandardMaterial({color:/Smoke/.test(name)?0x111214:/Pane|Window/.test(name)?0x1a2022:0xdfe6e6,roughness:.02,transparent:true,opacity:/Smoked_top/.test(name)?.55:/Smoke/.test(name)?.5:/Pane|Window|Clear/.test(name)?.045:.07,depthWrite:false,side:THREE.DoubleSide}));glassMeshes.push(o)}
   else if(p.emit){const s=Math.min(p.str||1,4.2);m=new THREE.MeshBasicMaterial({color:0xffffff});m.onBeforeCompile=q=>{bindL(q);q.fragmentShader=LGLSL+q.fragmentShader.replace('#include <map_fragment>','diffuseColor.rgb*=.012+.988*dimAt(vXz);')};m.customProgramCacheKey=()=>'glow';anim(m);EMIT.push([m,p.emit.map(v=>v*s),0])}
   else m=litMaterial(name,p,mode,p.map?await loadTex(f+'.jpg',true):null,p.nrm?await loadTex(f+'_n.jpg',false):null);
-  if(mode==='vc'&&!m.transparent)m.side=THREE.DoubleSide;
+  if(mode==='vc'&&!m.transparent)m.side=THREE.DoubleSide;m.shadowSide=THREE.DoubleSide;
   o.material=m;o.userData.m=name;PICK.push(o);o.frustumCulled=true;const see=p.kind==='glass'||p.emit||name==='Frosted';o.castShadow=!see;o.receiveShadow=!see&&mode!=='cu';if(/Sheer_linen|Voile/.test(name))o.customDepthMaterial=stipple;if(dk>=0)DOORS[dk].parts.push(o);if(FLOOR.has(name))floorMeshes.push(o)}
  scene.add(g.scene);for(const d of DOORS){const pv=V(d.x,d.y);d.g=new THREE.Group();d.g.position.copy(pv);g.scene.add(d.g);d.parts.forEach(o=>{o.position.sub(pv);d.g.add(o);o.userData.door=d});d.a=d.t=d.start;d.g.rotation.y=d.a}
+ // a dark underlay so no joint between floor and wall ever shows the sky
+ {const m=new THREE.Mesh(new THREE.PlaneGeometry(22.2,11.2),new THREE.MeshBasicMaterial({color:0x2e2416}));m.rotation.x=-Math.PI/2;m.position.copy(V(11,.4,-.006));m.userData.under=1;EXT.add(m);UNDER=m}
  // glass wall of the TV room, middle panel slid open
  for(const [a,b,y] of [[7.23,8.28,1.144],[9.345,10.13,1.144],[9.20,10.10,1.175]]){const m=new THREE.Mesh(new THREE.BoxGeometry(b-a,2.72,.01),new THREE.MeshStandardMaterial({color:0xdfe6e6,roughness:.02,transparent:true,opacity:.07,depthWrite:false}));m.position.copy(V((a+b)/2,y,1.42));m.userData.m='Glass';EXT.add(m)}
   CITY=await CITYP;{const P=await PLATES;[W3.U.hd,W3.U.hn,W3.U.ld,W3.U.ln,W3.U.td,W3.U.tn,W3.U.bd,W3.U.bn].forEach((u,i)=>u.value=P[i]);scene.add(W3.tower);W3.tower.visible=false;CITY.city.remove(CITY.fw);W3.bg.add(CITY.fw)}
@@ -222,7 +224,7 @@ const DECK=new THREE.Group();scene.add(DECK);{const m=new THREE.MeshBasicMateria
  let open=new Map();for(let y=0;y<=Y;y++){const now=new Map();if(y<Y){let s=-1;for(let x=0;x<=X;x++){const v=x<X&&!q[y*X+x];if(v&&s<0)s=x;if(!v&&s>=0){now.set(s+'_'+x,y);s=-1}}}for(const [k,y0_] of open)if(!now.has(k)){const [s,e]=k.split('_').map(Number);add(W.x0+(s-pd-1)*g,W.x0+(e-pd-1)*g,W.y0+(y0_-pd-1)*g,W.y0+(y-pd-1)*g)}else now.set(k,y0_);open=now}
  const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.Float32BufferAttribute(P,3));return G};m.side=THREE.DoubleSide;DECK.add(new THREE.Mesh(DKG(),m))}
 const GLOW=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthTest:false,depthWrite:false,toneMapped:false}));GLOW.rotation.x=-Math.PI/2;GLOW.renderOrder=50;scene.add(GLOW);
-const CEIL=PICK.filter(o=>o.userData.m==='Ceiling_white');const show=v=>{MODE.view=v;CEIL.forEach(o=>o.castShadow=v!=='stage');document.body.dataset.view=v;const st=v==='stage';if(CAPS)CAPS.visible=st;U.cut.value=st?2.42:99;EXT.visible=true;W3.tower.visible=st;DECK.visible=st;GLOW.visible=st;SL.set(0,0,0);setHour(MODE.hour,1);renderer.shadowMap.needsUpdate=true;if(!st){OTH().forEach(o=>{if(o!==DECK&&o!==GLOW&&o!==DI&&o!==fwM)o.visible=true});cam.near=.04;cam.far=120;cam.up.set(0,1,0);size();envI=-1;document.body.dataset.step='in'}else{cam.near=1;cam.far=800;freshen()}ST.inn=null;lit=1;stepUI()};
+const CEIL=PICK.filter(o=>o.userData.m==='Ceiling_white');const show=v=>{MODE.view=v;CEIL.forEach(o=>o.castShadow=v!=='stage');document.body.dataset.view=v;const st=v==='stage';if(CAPS)CAPS.visible=st;U.cut.value=st?2.42:99;EXT.visible=true;UNDER.visible=!st;W3.tower.visible=st;DECK.visible=st;GLOW.visible=st;SL.set(0,0,0);setHour(MODE.hour,1);renderer.shadowMap.needsUpdate=true;if(!st){OTH().forEach(o=>{if(o!==DECK&&o!==GLOW&&o!==DI&&o!==fwM)o.visible=true});cam.near=.04;cam.far=120;cam.up.set(0,1,0);size();envI=-1;document.body.dataset.step='in'}else{cam.near=1;cam.far=800;freshen()}ST.inn=null;lit=1;stepUI()};
 const ez=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2,q0=new THREE.Quaternion(),Pw=new THREE.Vector3(),Tg=new THREE.Vector3(),upv=new THREE.Vector3(),b0=new THREE.Vector3(),b1=new THREE.Vector3(),b2=new THREE.Vector3(),b3=new THREE.Vector3(),SOUT=22;
 function stageCam(dt){if(ST.s!==ST.t){ST.s=cl(ST.s+Math.sign(ST.t-ST.s)*dt/(ST.t?4.3:3.6))}ST.z+=(1-ST.z)*(1-Math.exp(-dt*1.5));const e=ez(ST.s),w=innerWidth,h=innerHeight,dy=(ST.f-W3.BASE)*W3.FH,asp=w/h;
  ST.mx+=(MX.x-ST.mx)*Math.min(1,dt*2.5);ST.my+=(MX.y-ST.my)*Math.min(1,dt*2.5);
